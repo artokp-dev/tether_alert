@@ -195,7 +195,7 @@
   </div>
 
 <script>
-const VER = 'srv13';
+const VER = 'srv14';
 const enabledEl = document.getElementById('enabled');
 const thrEl = document.getElementById('thr');
 const pHighEl = document.getElementById('pHigh');
@@ -326,8 +326,19 @@ function flipSign(id){
 }
 
 // 시작 시: 폰에 저장된 설정이 있으면 서버에 복원(재시작 대비), 없으면 서버값을 가져옴
+// 1회 보정: 폰에 저장된 '거래소 차이' 기준이 너무 크면(예: 30원 → 사실상 알림 꺼짐) 3원으로.
+// 플래그를 남겨서 딱 한 번만 실행 → 이후 사용자가 직접 바꾼 값은 그대로 둠
+function migrateLocal(s){
+  try{
+    if(localStorage.getItem('kimp_mig_spread3')) return s;
+    localStorage.setItem('kimp_mig_spread3', '1');
+  }catch(e){ return s; }
+  if(s && Number(s.spread) > 5){ s.spread = 3; writeLocal(s); }
+  return s;
+}
+
 async function initSettings(){
-  const local = readLocal();
+  const local = migrateLocal(readLocal());
   if(local){
     fillInputs(local);
     try{ await pushToServer(local); }catch(e){}
