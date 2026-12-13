@@ -28,6 +28,11 @@ jobs:
       - name: Check alerts (send Telegram)
         env:
           DRY_RUN: ${{ github.event.inputs.dry_run || '0' }}
+          # 저장소 Settings → Secrets and variables → Actions 의 BOT_TOKEN / CHAT_ID.
+          # 드라이런(dry_run=1)에는 시크릿을 아예 넘기지 않음 → 비밀값 없이도 실행됨.
+          # 실발송인데 시크릿이 비어 있으면 check_alerts.py 가 경고만 남기고 안전하게 건너뜀.
+          BOT_TOKEN: ${{ github.event.inputs.dry_run != '1' && secrets.BOT_TOKEN || '' }}
+          CHAT_ID: ${{ github.event.inputs.dry_run != '1' && secrets.CHAT_ID || '' }}
         run: python3 scripts/check_alerts.py
 
       - name: Commit data + alert state

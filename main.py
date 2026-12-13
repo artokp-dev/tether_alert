@@ -2,8 +2,9 @@ import requests
 import time
 import os
 
-BOT_TOKEN = os.environ.get('BOT_TOKEN', '8643580443:AAGe6kgVvKcSr8Wtiv8dumZrXVZDlBiwrl4')
-CHAT_ID = os.environ.get('CHAT_ID', '1772649599')
+# 자격증명은 코드에 두지 않음 → 환경변수 BOT_TOKEN / CHAT_ID 필요
+BOT_TOKEN = os.environ.get('BOT_TOKEN', '').strip()
+CHAT_ID = os.environ.get('CHAT_ID', '').strip()
 SPREAD_THRESHOLD = 3
 CHECK_INTERVAL = 30
 last_alert_time = 0
@@ -17,6 +18,9 @@ def get_bithumb_price():
     return float(res.json()['data']['closing_price'])
 
 def send_telegram(msg):
+    if not (BOT_TOKEN and CHAT_ID):
+        print('BOT_TOKEN/CHAT_ID 환경변수가 없어 텔레그램 전송 생략')
+        return
     url = f'https://api.telegram.org/bot{BOT_TOKEN}/sendMessage'
     requests.post(url, json={'chat_id': CHAT_ID, 'text': msg, 'parse_mode': 'HTML'}, timeout=5)
 

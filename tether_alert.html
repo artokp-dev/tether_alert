@@ -104,8 +104,9 @@
 </div>
 
 <script>
-const BOT_TOKEN = '8643580443:AAGe6kgVvKcSr8Wtiv8dumZrXVZDlBiwrl4';
-const CHAT_ID = '1772649599';
+// 보안: 봇 토큰을 브라우저 코드에 넣으면 페이지를 연 누구나 볼 수 있음 → 비워 둠
+const BOT_TOKEN = '';
+const CHAT_ID = '';
 const SPREAD_THRESHOLD = 3;
 const CHECK_INTERVAL = 30;
 
@@ -115,6 +116,7 @@ let countdown = CHECK_INTERVAL;
 let lastAlertTime = 0;
 
 async function sendTelegram(msg) {
+  if (!BOT_TOKEN || !CHAT_ID) { addLog('텔레그램 미설정(토큰은 웹페이지에 넣으면 안 됨)'); return false; }
   try {
     const res = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, {
       method: 'POST',
