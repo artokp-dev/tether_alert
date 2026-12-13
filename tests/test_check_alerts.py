@@ -130,7 +130,8 @@ class CheckAlertsTest(unittest.TestCase):
             src = f.read()
         import re
         self.assertIsNone(re.search(r"\d{8,10}:AA[A-Za-z0-9_-]{30,}", src), "하드코딩된 봇 토큰")
-        self.assertNotIn("1772649599", src, "하드코딩된 chat id")
+        self.assertIsNone(re.search(r"CHAT_ID\s*=\s*os\.environ\.get\(\s*[\"']CHAT_ID[\"']\s*,\s*[\"']\d", src),
+                          "하드코딩된 chat id 기본값")
 
     # ---- 2. 기존 동작 유지 ----
     def test_spread_threshold_boundary(self):
