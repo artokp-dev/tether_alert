@@ -29,8 +29,9 @@ RENDER_BASE = os.environ.get("RENDER_BASE", "https://tether-alert.onrender.com")
 RENDER_SETTINGS_URL = RENDER_BASE + "/api/settings"
 RENDER_HEALTH_URL = RENDER_BASE + "/healthz"
 
-BOT_TOKEN = os.environ.get("BOT_TOKEN", "8643580443:AAGe6kgVvKcSr8Wtiv8dumZrXVZDlBiwrl4")
-CHAT_ID = os.environ.get("CHAT_ID", "1772649599")
+# 텔레그램 자격증명은 코드에 두지 않음(공개 저장소). GitHub Actions Secrets → 환경변수로만 받는다.
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
+CHAT_ID = os.environ.get("CHAT_ID", "").strip()
 
 DEFAULTS = {
     "enabled": False, "spread": 3.0, "kimp_high": 0.0, "kimp_low": -1.5,
@@ -83,10 +84,18 @@ def fetch_render_settings():
         return None
 
 
+def _scrub(text):
+    """오류 메시지에 토큰이 섞여 나오지 않게 가림."""
+    return text.replace(BOT_TOKEN, "***") if BOT_TOKEN else text
+
+
 def send_telegram(msg):
     if DRY_RUN:
         print("  [DRY_RUN] would send:\n   " + msg.replace("\n", "\n   "))
         return True
+    if not (BOT_TOKEN and CHAT_ID):
+        print("  telegram skipped: BOT_TOKEN/CHAT_ID 없음")
+        return False
     try:
         body = urllib.parse.urlencode(
             {"chat_id": CHAT_ID, "text": msg, "parse_mode": "HTML"}).encode()
@@ -95,7 +104,7 @@ def send_telegram(msg):
         with urllib.request.urlopen(req, timeout=15) as r:
             return r.status == 200
     except Exception as e:
-        print("  telegram failed:", e)
+        print("  telegram failed:", _scrub(str(e)))
         return False
 
 
@@ -117,6 +126,13 @@ def sync_config():
 
 
 def main():
+    # 실발송인데 시크릿이 없으면 아무것도 건드리지 않고 중단(상태·설정 파일 그대로).
+    # 경고로만 남기고 0으로 끝냄 → 데이터 커밋 단계는 계속 돌고, 실패 메일도 안 감.
+    if not DRY_RUN and not (BOT_TOKEN and CHAT_ID):
+        print("::warning title=Telegram secrets missing::BOT_TOKEN/CHAT_ID 가 없어 알림 단계를 건너뜁니다"
+              "(실발송 안 함). 저장소 Settings → Secrets and variables → Actions 에 등록하세요.")
+        return
+
     d = _load(DATA_FILE, {})
     state = _load(STATE_FILE, {"flags": {}, "last": {}})
     flags, last = state.get("flags", {}), state.get("last", {})
@@ -202,6 +218,11 @@ def main():
         print("  알림 마스터 OFF → 판정 안 함")
 
     print(f"(dry_run={DRY_RUN})")
+    if DRY_RUN:
+        # 드라이런은 보낸 척만 하므로 중복방지 상태를 저장하지 않음
+        # (저장하면 나중에 진짜 알림이 '이미 보냄'으로 막힐 수 있음)
+        print("  dry run → alert_state.json 저장 안 함")
+        return
     state["flags"], state["last"] = flags, last
     _save(STATE_FILE, state)
 

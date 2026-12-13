@@ -16,8 +16,9 @@ def is_krx_gold_open(now=None):
     hm = t.hour * 60 + t.minute
     return 9 * 60 <= hm <= 15 * 60 + 30
 
-BOT_TOKEN = os.environ.get("BOT_TOKEN", "8643580443:AAGe6kgVvKcSr8Wtiv8dumZrXVZDlBiwrl4")
-CHAT_ID = os.environ.get("CHAT_ID", "1772649599")
+# 텔레그램 자격증명은 코드에 두지 않음(공개 저장소). Render 환경변수 BOT_TOKEN / CHAT_ID 로만 받는다.
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
+CHAT_ID = os.environ.get("CHAT_ID", "").strip()
 
 UA = {"User-Agent": "Mozilla/5.0 (KimchiPremiumTracker)"}
 UPBIT = "https://api.upbit.com/v1/ticker?markets=KRW-USDT"

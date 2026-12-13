@@ -149,6 +149,8 @@ def monitor():
     # 시작 메시지는 보내지 않음 — 서버가 잠들었다 깨어날 때마다 "시작" 알림이 도배되던 문제 제거.
     # (알림은 오직 설정한 조건이 충족될 때만 옴)
     print("monitor started")
+    if not (market.BOT_TOKEN and market.CHAT_ID):
+        print("WARNING: BOT_TOKEN/CHAT_ID 환경변수가 없어 텔레그램 알림을 보내지 않습니다")
     while True:
         try:
             d = market.fetch_market()
