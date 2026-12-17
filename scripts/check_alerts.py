@@ -37,6 +37,7 @@ DEFAULTS = {
     "enabled": False, "spread": 3.0, "kimp_high": 0.0, "kimp_low": -1.5,
     "rate_enabled": False, "rate_high": 1500.0, "rate_low": 1450.0,
     "gold_enabled": False, "gold_high": 1.0, "gold_low": -1.0,
+    "updated_at": 0,   # 사용자가 마지막으로 설정을 바꾼 시각(ms) — 더 최신인 쪽만 채택
 }
 _KEYS = list(DEFAULTS)
 
@@ -116,7 +117,8 @@ def sync_config():
     if fetched:
         picked = {k: fetched[k] for k in _KEYS if k in fetched}
         is_reset = all(picked.get(k, DEFAULTS[k]) == DEFAULTS[k] for k in _KEYS)
-        if picked and not is_reset:
+        older = float(picked.get("updated_at") or 0) < float(config.get("updated_at") or 0)
+        if picked and not is_reset and not older:
             config.update(picked)
             print("  → Render 설정 채택(사용자 지정값)")
         else:
@@ -126,13 +128,6 @@ def sync_config():
 
 
 def main():
-    # 실발송인데 시크릿이 없으면 아무것도 건드리지 않고 중단(상태·설정 파일 그대로).
-    # 경고로만 남기고 0으로 끝냄 → 데이터 커밋 단계는 계속 돌고, 실패 메일도 안 감.
-    if not DRY_RUN and not (BOT_TOKEN and CHAT_ID):
-        print("::warning title=Telegram secrets missing::BOT_TOKEN/CHAT_ID 가 없어 알림 단계를 건너뜁니다"
-              "(실발송 안 함). 저장소 Settings → Secrets and variables → Actions 에 등록하세요.")
-        return
-
     d = _load(DATA_FILE, {})
     state = _load(STATE_FILE, {"flags": {}, "last": {}})
     flags, last = state.get("flags", {}), state.get("last", {})
@@ -141,9 +136,17 @@ def main():
 
     # 서버가 깨어 있으면(=실시간 감시 중) 알림은 서버가 담당 → Action은 발송 skip(중복 방지).
     if server_is_warm():
-        sync_config()   # 서버가 살아있으니 설정만 최신으로 동기화(다음 백업 대비)
+        # 서버가 살아있으면 설정 스냅샷만 최신으로 동기화(텔레그램 시크릿 필요 없음).
+        # 서버가 재시작할 때 이 스냅샷을 불러오므로, 이게 멈추면 예전 설정으로 되돌아감.
+        sync_config()
         print("  서버 warm → 실시간 알림은 서버 담당, Action 발송 건너뜀")
-        _save(STATE_FILE, state)
+        return
+
+    # 여기부터는 Action이 직접 보내는 경로. 실발송인데 시크릿이 없으면 상태·설정 파일을 건드리지 않고 중단.
+    # 경고로만 남기고 0으로 끝냄 → 데이터 커밋 단계는 계속 돌고, 실패 메일도 안 감.
+    if not DRY_RUN and not (BOT_TOKEN and CHAT_ID):
+        print("::warning title=Telegram secrets missing::BOT_TOKEN/CHAT_ID 가 없어 알림 단계를 건너뜁니다"
+              "(실발송 안 함). 저장소 Settings → Secrets and variables → Actions 에 등록하세요.")
         return
 
     # 서버가 잠들었음 → Action이 백업으로 발송 (커밋된 마지막 설정 사용)

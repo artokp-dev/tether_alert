@@ -18,6 +18,8 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+import requests
+
 import market
 
 SETTINGS_FILE = os.environ.get("SETTINGS_FILE", "settings.json")
@@ -31,7 +33,17 @@ DEFAULTS = {
     "rate_enabled": False, "rate_high": 1500.0, "rate_low": 1450.0,
     # 금 알림 (KRX 금시장 개장 시간에만 작동)
     "gold_enabled": False, "gold_high": 1.0, "gold_low": -1.0,
+    # 사용자가 마지막으로 설정을 '직접 바꾼' 시각(ms). 더 최신인 쪽이 이김 → 예전 기기가 최신 설정을 못 덮어씀
+    "updated_at": 0,
 }
+ALERT_KEYS = ("enabled", "spread", "kimp_high", "kimp_low",
+              "rate_enabled", "rate_high", "rate_low",
+              "gold_enabled", "gold_high", "gold_low")
+# 재시작 때 불러올 '최신' 설정 스냅샷(GitHub Actions가 서버 설정을 동기화해 커밋하는 파일).
+# 배포 때 같이 올라간 로컬 파일은 배포 시점 값이라 오래됐을 수 있어서, 최신본을 먼저 받아 옴.
+SETTINGS_SNAPSHOT_URL = os.environ.get(
+    "SETTINGS_SNAPSHOT_URL",
+    "https://raw.githubusercontent.com/artokp-dev/tether_alert/main/alert_config.json")
 
 _state = {"data": None, "updated": 0.0}
 _settings = dict(DEFAULTS)
@@ -68,15 +80,39 @@ def _alert(kind, hit, msg):
         _flags[kind] = False
 
 
+def _ts(d):
+    try:
+        return float(d.get("updated_at") or 0)
+    except Exception:
+        return 0.0
+
+
+def _fetch_snapshot():
+    if not SETTINGS_SNAPSHOT_URL:
+        return None
+    try:
+        r = requests.get(SETTINGS_SNAPSHOT_URL, timeout=8)
+        r.raise_for_status()
+        return r.json()
+    except Exception as e:  # noqa: BLE001
+        print("settings snapshot fetch failed:", e)
+        return None
+
+
+def _read_json(path):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
 def load_settings():
-    # 재배포/재시작으로 settings.json이 날아가도, 커밋된 alert_config.json(사용자 설정 스냅샷)에서
-    # 복구해 '전부 꺼짐'으로 리셋되지 않게 함. 이후 앱을 열면 폰의 최신값이 다시 밀려들어옴.
-    for path in ("alert_config.json", SETTINGS_FILE):
-        try:
-            with open(path) as f:
-                _settings.update(json.load(f))
-        except Exception:
-            pass
+    """재시작 때 설정 복구. 배포 당시 파일 → GitHub의 최신 스냅샷 → 재시작 전 저장 파일 순으로 보되,
+    더 최신(updated_at)이거나 같은 것만 반영 → 예전 값으로 되돌아가지 않음."""
+    for cand in (_read_json("alert_config.json"), _fetch_snapshot(), _read_json(SETTINGS_FILE)):
+        if isinstance(cand, dict) and _ts(cand) >= _ts(_settings):
+            _settings.update({k: cand[k] for k in DEFAULTS if k in cand})
 
 
 def save_settings():
@@ -202,15 +238,20 @@ def get_settings():
 @app.post("/api/settings")
 async def post_settings(req: Request):
     body = await req.json()
+    if _ts(body) < _ts(_settings):
+        # 예전 설정을 가진 기기/브라우저가 보낸 것 → 무시하고 최신값을 돌려줌(그 기기가 받아서 갱신)
+        return _settings
     changed = False
-    for k in ("enabled", "spread", "kimp_high", "kimp_low",
-              "rate_enabled", "rate_high", "rate_low",
-              "gold_enabled", "gold_high", "gold_low"):
+    for k in ALERT_KEYS:
         if k in body and _settings.get(k) != body[k]:
             _settings[k] = body[k]
             changed = True
-    if changed:
+    newer = _ts(body) > _ts(_settings)
+    if newer:
+        _settings["updated_at"] = body["updated_at"]
+    if changed or newer:
         save_settings()
+    if changed:
         # 값이 실제로 바뀐 경우에만 조건·쿨다운 재평가 (주기적 재전송은 무시 → 도배 방지)
         for k in _flags:
             _flags[k] = False
